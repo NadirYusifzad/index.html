@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrcaWeb — Browser 3D Slicer</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    #viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    input[type="range"].vertical-slider {
+      writing-mode: vertical-lr;
+      direction: rtl;
+      width: 24px;
+      height: 210px;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #141518; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-[#18191c] text-slate-100 h-screen flex flex-col overflow-hidden">
+
+  <!-- Orca-style Top Header Bar -->
+  <header class="h-12 border-b border-[#2c2e33] bg-[#202226] px-3 flex items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-md bg-emerald-500/20 border border-emerald-500/50 flex items-center justify-center text-emerald-400 font-bold text-xs">
+          OW
+        </div>
+        <span class="font-semibold text-sm tracking-tight hidden sm:inline">OrcaWeb Slicer</span>
+      </div>
+
+      <!-- Workflow Tabs: Prepare / Preview -->
+      <div class="flex items-center bg-[#141518] rounded-lg p-0.5 border border-[#2c2e33]">
+        <button id="tabPrepare" type="button"
+          class="px-3 py-1 rounded-md text-xs font-medium bg-[#2c2f36] text-white shadow-sm transition">
+          Prepare
+        </button>
+        <button id="tabPreview" type="button"
+          class="px-3 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
+          Preview
+        </button>
+      </div>
+    </div>
+
+    <!-- Right Actions -->
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <input id="stlFileInput" type="file" accept=".stl" multiple class="hidden" />
+      <button id="importStlBtn" type="button"
+        class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#2b2d33] hover:bg-[#353840] border border-[#3e4149] text-slate-200 transition">
+        + Import STL
+      </button>
+      <button id="resetViewBtn" type="button"
+        class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#2b2d33] hover:bg-[#353840] border border-[#3e4149] text-slate-200 transition hidden sm:inline-flex">
+        Reset View
+      </button>
+      <button id="slicePlateBtn" type="button"
+        class="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#00ae42] hover:bg-[#00c44b] text-white shadow-sm transition">
+        Slice Plate
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+
+    <!-- Left Sidebar -->
+    <aside class="w-full md:w-80 border-b md:border-b-0 md:border-r border-[#2c2e33] bg-[#202226] flex flex-col max-h-[44vh] md:max-h-none overflow-y-auto shrink-0">
+
+      <!-- Printer & Filament -->
+      <div class="p-3 border-b border-[#2c2e33] space-y-2.5">
+        <div>
+          <label for="printerSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            Printer
+          </label>
+          <select id="printerSelect"
+            class="w-full bg-[#141518] border border-[#32353c] rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500">
+            <option value="256">Bambu Lab X1C (256 × 256 mm)</option>
+            <option value="250">Prusa MK4 (250 × 210 mm)</option>
+            <option value="300">Voron 2.4 (300 × 300 mm)</option>
+            <option value="220">Ender-3 V3 (220 × 220 mm)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="filamentSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            Filament
+          </label>
+          <div class="flex items-center gap-2">
+            <span id="filamentSwatch" class="w-4 h-4 rounded-full border border-white/20 shrink-0" style="background:#38bdf8;"></span>
+            <select id="filamentSelect"
+              class="w-full bg-[#141518] border border-[#32353c] rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500">
+              <option value="pla_cyan">Bambu PLA Basic · Cyan (220°C)</option>
+              <option value="pla_orange">Orca PLA+ · Sunset Orange (215°C)</option>
+              <option value="pla_charcoal">PLA Matte · Charcoal (210°C)</option>
+              <option value="petg_green">PETG Translucent · Emerald (245°C)</option>
+              <option value="abs_silver">ABS · Metallic Silver (260°C)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Global | Objects Switcher (OrcaSlicer signature) -->
+      <div class="px-3 pt-2.5 pb-2 border-b border-[#2c2e33] flex items-center justify-between">
+        <div class="flex items-center bg-[#141518] rounded-md p-0.5 border border-[#2c2e33] w-full">
+          <button id="scopeGlobalBtn" type="button"
+            class="flex-1 py-1 rounded text-xs font-medium bg-[#2c2f36] text-white transition">
+            Global
+          </button>
+          <button id="scopeObjectsBtn" type="button"
+            class="flex-1 py-1 rounded text-xs font-medium text-slate-400 hover:text-slate-200 transition">
+            Objects (<span id="objectCountBadge">1</span>)
+          </button>
+        </div>
+      </div>
+
+      <!-- GLOBAL SCOPE: Process Settings -->
+      <div id="globalScopePanel">
+        <div class="px-3 pt-2.5 border-b border-[#2c2e33]">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Process</span>
+            <span id="profileBadge" class="text-[11px] text-emerald-400 font-medium">0.20mm Standard</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1 pb-2" id="processTabs">
+            <button type="button" data-ptab="quality"
+              class="ptab-btn py-1 rounded text-[11px] font-medium bg-[#2c2f36] text-white">Quality</button>
+            <button type="button" data-ptab="strength"
+              class="ptab-btn py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200">Strength</button>
+            <button type="button" data-ptab="speed"
+              class="ptab-btn py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200">Speed</button>
+            <button type="button" data-ptab="support"
+              class="ptab-btn py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200">Support</button>
+          </div>
+        </div>
+
+        <div class="p-3 border-b border-[#2c2e33] space-y-3 text-xs">
+          <!-- Quality -->
+          <div id="panel-quality" class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="layerHeightSelect" class="text-slate-300">Layer height</label>
+              <select id="layerHeightSelect"
+                class="w-32 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-slate-200">
+                <option value="0.12">0.12 mm (Fine)</option>
+                <option value="0.16">0.16 mm (Optimal)</option>
+                <option value="0.20" selected>0.20 mm (Standard)</option>
+                <option value="0.28">0.28 mm (Draft)</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <label for="lineWidthInput" class="text-slate-300">Line width</label>
+              <div class="flex items-center gap-1">
+                <input id="lineWidthInput" type="number" value="0.42" min="0.25" max="0.80" step="0.02"
+                  class="w-20 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-right text-slate-200" />
+                <span class="text-slate-500">mm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Strength -->
+          <div id="panel-strength" class="space-y-2.5 hidden">
+            <div class="flex items-center justify-between gap-2">
+              <label for="wallLoopsInput" class="text-slate-300">Wall loops</label>
+              <input id="wallLoopsInput" type="number" value="3" min="1" max="8"
+                class="w-20 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-right text-slate-200" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="infillSlider" class="text-slate-300">Sparse infill density</label>
+                <span id="infillLabel" class="text-emerald-400 font-medium tabular-nums">15%</span>
+              </div>
+              <input id="infillSlider" type="range" min="0" max="100" step="5" value="15"
+                class="w-full accent-emerald-500 cursor-pointer" />
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <label for="infillPatternSelect" class="text-slate-300">Infill pattern</label>
+              <select id="infillPatternSelect"
+                class="w-32 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-slate-200">
+                <option value="gyroid">Gyroid</option>
+                <option value="grid" selected>Grid</option>
+                <option value="honeycomb">Honeycomb</option>
+                <option value="rectilinear">Rectilinear</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Speed -->
+          <div id="panel-speed" class="space-y-2.5 hidden">
+            <div class="flex items-center justify-between gap-2">
+              <label for="outerSpeedInput" class="text-slate-300">Outer wall</label>
+              <div class="flex items-center gap-1">
+                <input id="outerSpeedInput" type="number" value="200" min="30" max="400" step="10"
+                  class="w-20 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-right text-slate-200" />
+                <span class="text-slate-500">mm/s</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <label for="innerSpeedInput" class="text-slate-300">Inner wall</label>
+              <div class="flex items-center gap-1">
+                <input id="innerSpeedInput" type="number" value="300" min="40" max="500" step="10"
+                  class="w-20 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-right text-slate-200" />
+                <span class="text-slate-500">mm/s</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Support -->
+          <div id="panel-support" class="space-y-2.5 hidden">
+            <div class="flex items-center justify-between gap-2">
+              <label for="supportTypeSelect" class="text-slate-300">Support type</label>
+              <select id="supportTypeSelect"
+                class="w-36 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-slate-200">
+                <option value="none">None</option>
+                <option value="tree">Tree (Auto)</option>
+                <option value="normal">Normal (Auto)</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <label for="brimSelect" class="text-slate-300">Brim type</label>
+              <select id="brimSelect"
+                class="w-36 bg-[#141518] border border-[#32353c] rounded px-2 py-1 text-xs text-slate-200">
+                <option value="none">No-brim</option>
+                <option value="outer">Outer brim only</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- OBJECTS SCOPE: Plate Objects List & Position -->
+      <div id="objectsScopePanel" class="hidden p-3 border-b border-[#2c2e33] space-y-3 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Build Plate Objects</span>
+          <div class="flex items-center gap-1">
+            <button id="cloneObjBtn" type="button"
+              class="px-2 py-1 rounded bg-[#2b2d33] hover:bg-[#353840] text-slate-200 text-[11px]">Clone</button>
+            <button id="deleteObjBtn" type="button"
+              class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-[11px]">Delete</button>
+          </div>
+        </div>
+
+        <div id="objectsList" class="space-y-1 max-h-36 overflow-y-auto"></div>
+
+        <div class="bg-[#141518] border border-[#2c2e33] rounded-lg p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Move X (mm)</span>
+            <input id="moveXInput" type="number" value="0" step="5"
+              class="w-20 bg-[#202226] border border-[#32353c] rounded px-2 py-0.5 text-right text-slate-200" />
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Move Y (mm)</span>
+            <input id="moveYInput" type="number" value="0" step="5"
+              class="w-20 bg-[#202226] border border-[#32353c] rounded px-2 py-0.5 text-right text-slate-200" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Add Sample Models & Scale -->
+      <div class="p-3 space-y-3">
+        <div>
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Add Sample Model
+          </span>
+          <div class="grid grid-cols-2 gap-1.5" id="modelButtons">
+            <button type="button" data-shape="cube"
+              class="shape-btn px-2.5 py-1.5 rounded text-xs font-medium border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition">
+              Cube
+            </button>
+            <button type="button" data-shape="torus"
+              class="shape-btn px-2.5 py-1.5 rounded text-xs font-medium border border-[#32353c] bg-[#141518] text-slate-300 hover:bg-[#25272d] transition">
+              Donut (Torus)
+            </button>
+            <button type="button" data-shape="pyramid"
+              class="shape-btn px-2.5 py-1.5 rounded text-xs font-medium border border-[#32353c] bg-[#141518] text-slate-300 hover:bg-[#25272d] transition">
+              Pyramid
+            </button>
+            <button type="button" data-shape="sphere"
+              class="shape-btn px-2.5 py-1.5 rounded text-xs font-medium border border-[#32353c] bg-[#141518] text-slate-300 hover:bg-[#25272d] transition">
+              Sphere
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-[#141518] border border-[#2c2e33] rounded-lg p-2.5">
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="text-slate-400">Selected Scale</span>
+            <span id="scaleLabel" class="text-slate-200 font-medium tabular-nums">100%</span>
+          </div>
+          <input id="scaleSlider" type="range" min="50" max="200" step="10" value="100"
+            class="w-full accent-emerald-500 cursor-pointer" />
+        </div>
+      </div>
+
+      <div id="statusToast" class="mx-3 mb-3 hidden rounded-md bg-emerald-500/15 border border-emerald-500/40 px-2.5 py-2 text-xs text-emerald-300"></div>
+    </aside>
+
+    <!-- Center 3D Viewport -->
+    <section class="relative flex-1 min-h-[300px] bg-[#141518]">
+      <div id="viewport" class="w-full h-full"></div>
+
+      <!-- Floating Top-Left Toolbar -->
+      <div class="absolute top-3 left-3 flex flex-wrap items-center gap-1 bg-[#202226]/90 backdrop-blur border border-[#2c2e33] rounded-lg p-1 shadow-lg">
+        <button id="rotateModelBtn" type="button"
+          class="px-2 py-1 rounded text-xs font-medium bg-[#2b2d33] hover:bg-[#353840] text-slate-200 transition">
+          ↻ Rotate 45°
+        </button>
+        <button id="centerModelBtn" type="button"
+          class="px-2 py-1 rounded text-xs font-medium bg-[#2b2d33] hover:bg-[#353840] text-slate-200 transition">
+          ⌖ Center
+        </button>
+        <button id="arrangeBtn" type="button"
+          class="px-2 py-1 rounded text-xs font-medium bg-[#2b2d33] hover:bg-[#353840] text-slate-200 transition">
+          ⊞ Arrange
+        </button>
+        <label class="flex items-center gap-1 px-2 py-1 rounded text-xs text-slate-300 cursor-pointer hover:bg-[#2b2d33]">
+          <input id="planeToggle" type="checkbox" checked class="accent-emerald-500 rounded cursor-pointer" />
+          <span>Slice Plane</span>
+        </label>
+      </div>
+
+      <!-- Floating Top-Right Model Info & Camera Presets -->
+      <div class="absolute top-3 right-3 flex items-center gap-1.5">
+        <div class="hidden lg:flex items-center bg-[#202226]/90 backdrop-blur border border-[#2c2e33] rounded-lg p-1 gap-1 text-[11px]">
+          <button id="camIsoBtn" type="button" class="px-2 py-0.5 rounded hover:bg-[#2b2d33] text-slate-300">Iso</button>
+          <button id="camTopBtn" type="button" class="px-2 py-0.5 rounded hover:bg-[#2b2d33] text-slate-300">Top</button>
+          <button id="camFrontBtn" type="button" class="px-2 py-0.5 rounded hover:bg-[#2b2d33] text-slate-300">Front</button>
+        </div>
+        <div class="bg-[#202226]/90 backdrop-blur border border-[#2c2e33] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 hidden sm:block">
+          <span id="modelNameBadge" class="font-medium text-white">Cube</span>
+          <span class="text-slate-500 mx-1">·</span>
+          <span id="modelDimsBadge" class="tabular-nums text-slate-400">24 × 24 × 24 mm</span>
+        </div>
+      </div>
+
+      <!-- Preview Mode: Orca Line Type Legend (Top-Right below badge) -->
+      <div id="lineTypeLegend"
+        class="hidden absolute top-14 right-14 bg-[#202226]/95 backdrop-blur border border-[#2c2e33] rounded-xl p-2.5 shadow-xl w-44 space-y-1.5 text-xs">
+        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-[#2c2e33] pb-1">
+          Line Type
+        </div>
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-[#fb923c]"></span>Outer wall</span>
+          <input type="checkbox" id="visOuterWall" checked class="accent-emerald-500" />
+        </label>
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-[#facc15]"></span>Inner wall</span>
+          <input type="checkbox" id="visInnerWall" checked class="accent-emerald-500" />
+        </label>
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-[#ef4444]"></span>Sparse infill</span>
+          <input type="checkbox" id="visInfill" checked class="accent-emerald-500" />
+        </label>
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-[#22c55e]"></span>Support</span>
+          <input type="checkbox" id="visSupport" checked class="accent-emerald-500" />
+        </label>
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-[#22d3ee]"></span>Brim</span>
+          <input type="checkbox" id="visBrim" checked class="accent-emerald-500" />
+        </label>
+      </div>
+
+      <!-- Orca-style Right Vertical Layer Slider -->
+      <div class="absolute right-3 top-1/2 -translate-y-1/2 flex flex-col items-center gap-2 bg-[#202226]/90 backdrop-blur border border-[#2c2e33] rounded-xl py-2.5 px-2 shadow-lg">
+        <span id="layerTopLabel" class="text-[10px] font-semibold text-emerald-400 tabular-nums">L 120</span>
+        <input id="sliceSlider" type="range" min="0" max="120" step="1" value="60"
+          class="vertical-slider accent-emerald-500 cursor-pointer" />
+        <span id="sliceHeightLabel" class="text-[10px] text-slate-300 tabular-nums">12.0 mm</span>
+        <button id="playSliceBtn" type="button"
+          class="w-7 h-7 rounded-md bg-[#2b2d33] hover:bg-[#353840] text-xs text-slate-200 flex items-center justify-center transition"
+          title="Play / Pause layers">
+          ▶
+        </button>
+      </div>
+
+      <!-- Bottom-Left Hint -->
+      <div class="pointer-events-none absolute bottom-3 left-3 bg-[#202226]/80 backdrop-blur border border-[#2c2e33] rounded-lg px-2.5 py-1 text-[11px] text-slate-400">
+        Click model to select · Drag to orbit · Scroll to zoom
+      </div>
+
+      <!-- Preview Mode: Slice Result & G-code Card -->
+      <div id="sliceResultCard"
+        class="hidden absolute bottom-3 right-14 bg-[#202226]/95 backdrop-blur border border-[#2c2e33] rounded-xl p-3 shadow-xl w-64 space-y-2.5">
+        <div class="flex items-center justify-between border-b border-[#2c2e33] pb-1.5">
+          <span class="text-xs font-semibold text-white">Slicing Result</span>
+          <span id="layerLabel" class="text-[11px] text-emerald-400 font-medium tabular-nums">Layer 60 / 120</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="bg-[#141518] rounded-md p-2">
+            <span class="block text-[10px] text-slate-400">Est. Print Time</span>
+            <span id="statTime" class="font-semibold text-slate-100 tabular-nums">38m 15s</span>
+          </div>
+          <div class="bg-[#141518] rounded-md p-2">
+            <span class="block text-[10px] text-slate-400">Filament Used</span>
+            <span id="statFilament" class="font-semibold text-slate-100 tabular-nums">12.4 g</span>
+          </div>
+        </div>
+        <button id="exportGcodeBtn" type="button"
+          class="w-full py-1.5 rounded-md text-xs font-semibold bg-[#00ae42] hover:bg-[#00c44b] text-white transition">
+          Export .GCODE
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // --- 1. Scene, Camera, Renderer ---
+    const container = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x141518);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.localClippingEnabled = true;
+    container.appendChild(renderer.domElement);
+
+    // --- 2. Lighting ---
+    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    keyLight.position.set(10, 18, 12);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x94a3b8, 0.35);
+    rimLight.position.set(-10, 8, -10);
+    scene.add(rimLight);
+
+    // --- 3. Build Plate (1 Three.js unit = 10 mm) ---
+    let buildPlateGroup = new THREE.Group();
+    scene.add(buildPlateGroup);
+
+    function rebuildPlate(bedMm) {
+      while (buildPlateGroup.children.length > 0) {
+        const child = buildPlateGroup.children[0];
+        buildPlateGroup.remove(child);
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+      }
+      const size = bedMm / 10;
+      const divisions = Math.round(bedMm / 10);
+      buildPlateGroup.add(new THREE.GridHelper(size, divisions, 0x3b3f4a, 0x262930));
+
+      const plateGeo = new THREE.PlaneGeometry(size, size);
+      const plate = new THREE.Mesh(
+        plateGeo,
+        new THREE.MeshBasicMaterial({ color: 0x1b1d22, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      );
+      plate.rotation.x = -Math.PI / 2;
+      plate.position.y = -0.005;
+      buildPlateGroup.add(plate);
+
+      const border = new THREE.LineSegments(
+        new THREE.EdgesGeometry(plateGeo),
+        new THREE.LineBasicMaterial({ color: 0x475569 })
+      );
+      border.rotation.x = -Math.PI / 2;
+      buildPlateGroup.add(border);
+    }
+    rebuildPlate(256);
+
+    // --- 4. Slicing Plane & Multi-Line-Type Preview Meshes ---
+    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.2);
+
+    const planeGeo = new THREE.PlaneGeometry(18, 18);
+    const planeIndicator = new THREE.Mesh(
+      planeGeo,
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.11, side: THREE.DoubleSide, depthWrite: false })
+    );
+    planeIndicator.rotation.x = -Math.PI / 2;
+    planeIndicator.position.y = 1.2;
+    planeIndicator.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(planeGeo),
+      new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.55 })
+    ));
+    scene.add(planeIndicator);
+
+    const outerWallLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xfb923c }));
+    const innerWallLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xfacc15 }));
+    const infillLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xef4444 }));
+    const supportLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x22c55e }));
+    const brimLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x22d3ee }));
+
+    [outerWallLines, innerWallLines, infillLines, supportLines, brimLines].forEach((m) => {
+      m.renderOrder = 10;
+      m.visible = false;
+      scene.add(m);
+    });
+
+    // --- 5. Multi-Object State ---
+    const filamentColors = {
+      pla_cyan: 0x38bdf8,
+      pla_orange: 0xf97316,
+      pla_charcoal: 0x475569,
+      petg_green: 0x10b981,
+      abs_silver: 0x94a3b8
+    };
+
+    let plateObjects = [];
+    let selectedObjId = null;
+    let nextObjId = 1;
+    let isPreviewMode = false;
+    let totalLayers = 120;
+    let maxModelHeightMm = 24;
+    let playTimer = null;
+
+    function getSelectedObj() {
+      return plateObjects.find((o) => o.id === selectedObjId) || plateObjects[0] || null;
+    }
+
+    function updateObjectHighlights() {
+      plateObjects.forEach((obj) => {
+        obj.mesh.material.emissive.setHex(obj.id === selectedObjId && !isPreviewMode ? 0x0c4a6e : 0x000000);
+      });
+    }
+
+    function renderObjectsList() {
+      document.getElementById('objectCountBadge').textContent = plateObjects.length;
+      const list = document.getElementById('objectsList');
+      list.innerHTML = '';
+      plateObjects.forEach((obj) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = obj.id === selectedObjId;
+        btn.className = active
+          ? 'w-full text-left px-2.5 py-1.5 rounded bg-emerald-500/15 border border-emerald-500/60 text-emerald-200 flex items-center justify-between'
+          : 'w-full text-left px-2.5 py-1.5 rounded bg-[#141518] border border-[#2c2e33] text-slate-300 hover:bg-[#25272d] flex items-center justify-between';
+        btn.innerHTML = `<span class="truncate">${obj.name}</span><span class="text-[10px] text-slate-400">${obj.scalePct}%</span>`;
+        btn.addEventListener('click', () => selectObject(obj.id));
+        list.appendChild(btn);
+      });
+    }
+
+    function selectObject(id) {
+      selectedObjId = id;
+      const obj = getSelectedObj();
+      if (obj) {
+        document.getElementById('modelNameBadge').textContent = obj.name;
+        document.getElementById('scaleSlider').value = obj.scalePct;
+        document.getElementById('scaleLabel').textContent = obj.scalePct + '%';
+        document.getElementById('moveXInput').value = Math.round(obj.mesh.position.x * 10);
+        document.getElementById('moveYInput').value = Math.round(obj.mesh.position.z * 10);
+        updateDimsBadge(obj);
+      }
+      updateObjectHighlights();
+      renderObjectsList();
+    }
+
+    function updateDimsBadge(obj) {
+      obj.mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(obj.mesh);
+      const size = box.getSize(new THREE.Vector3());
+      document.getElementById('modelDimsBadge').textContent =
+        `${(size.x * 10).toFixed(0)} × ${(size.z * 10).toFixed(0)} × ${(size.y * 10).toFixed(0)} mm`;
+    }
+
+    function snapToPlate(mesh) {
+      mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(mesh);
+      mesh.position.y -= box.min.y;
+      mesh.updateMatrixWorld(true);
+    }
+
+    function addObjectToPlate(geometry, name, offsetX = 0, offsetZ = 0) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: filamentColors[document.getElementById('filamentSelect').value] || 0x38bdf8,
+        roughness: 0.38,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+        clippingPlanes: isPreviewMode ? [clipPlane] : []
+      });
+
+      const mesh = new THREE.Mesh(geometry, mat);
+      // Center geometry around origin before placing
+      geometry.computeBoundingBox();
+      const c = geometry.boundingBox.getCenter(new THREE.Vector3());
+      geometry.translate(-c.x, -geometry.boundingBox.min.y, -c.z);
+
+      mesh.position.set(offsetX, 0, offsetZ);
+      scene.add(mesh);
+      snapToPlate(mesh);
+
+      const obj = { id: nextObjId++, name, mesh, scalePct: 100 };
+      plateObjects.push(obj);
+      selectObject(obj.id);
+      recalcLayersAndStats();
+      return obj;
+    }
+
+    function createSampleGeometry(shape) {
+      if (shape === 'cube') return new THREE.BoxGeometry(2.4, 2.4, 2.4);
+      if (shape === 'torus') return new THREE.TorusGeometry(1.1, 0.42, 24, 48);
+      if (shape === 'pyramid') return new THREE.ConeGeometry(1.5, 2.6, 4);
+      return new THREE.SphereGeometry(1.4, 32, 24);
+    }
+
+    // --- 6. STL Parser (Binary & ASCII) ---
+    function parseSTL(buffer) {
+      const view = new DataView(buffer);
+      const isBinary = buffer.byteLength > 84 && (84 + view.getUint32(80, true) * 50 === buffer.byteLength);
+      const positions = [];
+
+      if (isBinary) {
+        const faces = view.getUint32(80, true);
+        let offset = 84;
+        for (let i = 0; i < faces; i++) {
+          offset += 12;
+          for (let v = 0; v < 3; v++) {
+            const x = view.getFloat32(offset, true);
+            const y = view.getFloat32(offset + 4, true);
+            const z = view.getFloat32(offset + 8, true);
+            positions.push(x * 0.1, z * 0.1, -y * 0.1);
+            offset += 12;
+          }
+          offset += 2;
+        }
+      } else {
+        const text = new TextDecoder().decode(buffer);
+        const re = /vertex\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)/g;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          positions.push(parseFloat(m[1]) * 0.1, parseFloat(m[3]) * 0.1, -parseFloat(m[2]) * 0.1);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // --- 7. Multi-Line-Type Cross-Section Slicer ---
+    function intersectMeshAtY(mesh, worldY) {
+      const geo = mesh.geometry;
+      const posAttr = geo.attributes.position;
+      if (!posAttr) return [];
+      const index = geo.index;
+      const matrix = mesh.matrixWorld;
+      const segs = [];
+      const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+
+      function interp(p1, p2, y) {
+        const t = (y - p1.y) / (p2.y - p1.y);
+        return new THREE.Vector3(p1.x + t * (p2.x - p1.x), y + 0.003, p1.z + t * (p2.z - p1.z));
+      }
+
+      const count = index ? index.count : posAttr.count;
+      for (let i = 0; i < count; i += 3) {
+        vA.fromBufferAttribute(posAttr, index ? index.getX(i) : i).applyMatrix4(matrix);
+        vB.fromBufferAttribute(posAttr, index ? index.getX(i + 1) : i + 1).applyMatrix4(matrix);
+        vC.fromBufferAttribute(posAttr, index ? index.getX(i + 2) : i + 2).applyMatrix4(matrix);
+
+        const a = vA.y >= worldY, b = vB.y >= worldY, c = vC.y >= worldY;
+        if (a === b && b === c) continue;
+        const pts = [];
+        if (a !== b) pts.push(interp(vA, vB, worldY));
+        if (b !== c) pts.push(interp(vB, vC, worldY));
+        if (c !== a) pts.push(interp(vC, vA, worldY));
+        if (pts.length >= 2) {
+          segs.push(pts[0].x, pts[0].y, pts[0].z, pts[1].x, pts[1].y, pts[1].z);
+        }
+      }
+      return segs;
+    }
+
+    function computeAllToolpaths(worldY) {
+      const outerSegs = [], innerSegs = [], infillSegs = [], supportSegs = [], brimSegs = [];
+      const infillPct = parseInt(document.getElementById('infillSlider').value, 10);
+      const pattern = document.getElementById('infillPatternSelect').value;
+      const wallLoops = parseInt(document.getElementById('wallLoopsInput').value, 10) || 2;
+      const supportType = document.getElementById('supportTypeSelect').value;
+      const brimType = document.getElementById('brimSelect').value;
+
+      plateObjects.forEach((obj) => {
+        const segs = intersectMeshAtY(obj.mesh, worldY);
+        if (segs.length === 0) return;
+
+        outerSegs.push(...segs);
+
+        // Compute contour center & bounds for inner wall, infill, support, brim
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (let i = 0; i < segs.length; i += 3) {
+          if (segs[i] < minX) minX = segs[i];
+          if (segs[i] > maxX) maxX = segs[i];
+          if (segs[i + 2] < minZ) minZ = segs[i + 2];
+          if (segs[i + 2] > maxZ) maxZ = segs[i + 2];
+        }
+        const cx = (minX + maxX) / 2;
+        const cz = (minZ + maxZ) / 2;
+
+        // Inner wall loop(s)
+        if (wallLoops > 1) {
+          const shrink = 0.90;
+          for (let i = 0; i < segs.length; i += 6) {
+            innerSegs.push(
+              cx + (segs[i] - cx) * shrink, worldY + 0.002, cz + (segs[i + 2] - cz) * shrink,
+              cx + (segs[i + 3] - cx) * shrink, worldY + 0.002, cz + (segs[i + 5] - cz) * shrink
+            );
+          }
+        }
+
+        // Infill patterns inside inset bounds
+        const inset = 0.14;
+        if (infillPct > 0 && maxX - minX > inset * 2 && maxZ - minZ > inset * 2) {
+          const step = Math.max(0.14, 1.1 - (infillPct / 100) * 0.92);
+          if (pattern === 'gyroid') {
+            for (let z = minZ + inset; z <= maxZ - inset; z += step) {
+              for (let x = minX + inset; x < maxX - inset - 0.1; x += 0.12) {
+                const x2 = Math.min(maxX - inset, x + 0.12);
+                const yOff1 = Math.sin(x * 5 + worldY * 4) * 0.06;
+                const yOff2 = Math.sin(x2 * 5 + worldY * 4) * 0.06;
+                infillSegs.push(x, worldY + 0.001, z + yOff1, x2, worldY + 0.001, z + yOff2);
+              }
+            }
+          } else {
+            for (let x = minX + inset; x <= maxX - inset; x += step) {
+              infillSegs.push(x, worldY + 0.001, minZ + inset, x, worldY + 0.001, maxZ - inset);
+            }
+            if (pattern === 'grid' || pattern === 'honeycomb') {
+              for (let z = minZ + inset; z <= maxZ - inset; z += step) {
+                infillSegs.push(minX + inset, worldY + 0.001, z, maxX - inset, worldY + 0.001, z);
+              }
+            }
+          }
+        }
+
+        // Support pillars (green)
+        if (supportType !== 'none' && worldY > 0.05) {
+          const sx1 = minX - 0.18, sx2 = maxX + 0.18;
+          const sz1 = minZ - 0.18, sz2 = maxZ + 0.18;
+          [
+            [sx1, sz1], [sx2, sz1], [sx2, sz2], [sx1, sz2]
+          ].forEach(([px, pz]) => {
+            supportSegs.push(px, 0, pz, px, worldY, pz);
+          });
+        }
+
+        // Outer brim at bed level (cyan)
+        if (brimType === 'outer') {
+          const pad = 0.28;
+          const bx1 = minX - pad, bx2 = maxX + pad, bz1 = minZ - pad, bz2 = maxZ + pad;
+          brimSegs.push(
+            bx1, 0.01, bz1, bx2, 0.01, bz1,
+            bx2, 0.01, bz1, bx2, 0.01, bz2,
+            bx2, 0.01, bz2, bx1, 0.01, bz2,
+            bx1, 0.01, bz2, bx1, 0.01, bz1
+          );
+        }
+      });
+
+      const assign = (mesh, arr) => {
+        mesh.geometry.dispose();
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+        mesh.geometry = g;
+      };
+      assign(outerWallLines, outerSegs);
+      assign(innerWallLines, innerSegs);
+      assign(infillLines, infillSegs);
+      assign(supportLines, supportSegs);
+      assign(brimLines, brimSegs);
+    }
+
+    // --- 8. Orbit Camera & Raycaster Selection ---
+    let yaw = Math.PI / 4, pitch = 0.55, distance = 9.0;
+    let targetX = 0, targetZ = 0;
+    let isDragging = false, movedDist = 0, prevX = 0, prevY = 0;
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+
+    function updateCamera() {
+      const cp = Math.max(0.06, Math.min(Math.PI / 2 - 0.04, pitch));
+      camera.position.x = targetX + distance * Math.cos(cp) * Math.sin(yaw);
+      camera.position.y = distance * Math.sin(cp) + 1.2;
+      camera.position.z = targetZ + distance * Math.cos(cp) * Math.cos(yaw);
+      camera.lookAt(targetX, 1.2, targetZ);
+    }
+    updateCamera();
+
+    const canvas = renderer.domElement;
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      movedDist = 0;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (isDragging && movedDist < 5) {
+        const rect = canvas.getBoundingClientRect();
+        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(plateObjects.map((o) => o.mesh));
+        if (hits.length > 0) {
+          const hitObj = plateObjects.find((o) => o.mesh === hits[0].object);
+          if (hitObj) selectObject(hitObj.id);
+        }
+      }
+      isDragging = false;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      movedDist += Math.abs(dx) + Math.abs(dy);
+      yaw -= dx * 0.008;
+      pitch += dy * 0.008;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      updateCamera();
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      distance = Math.max(3, Math.min(38, distance + e.deltaY * 0.008));
+      updateCamera();
+    }, { passive: false });
+
+    // --- 9. Mode, Stats & Layer Controls ---
+    const sliceSlider = document.getElementById('sliceSlider');
+    const sliceHeightLabel = document.getElementById('sliceHeightLabel');
+    const layerTopLabel = document.getElementById('layerTopLabel');
+    const layerLabel = document.getElementById('layerLabel');
+    const tabPrepare = document.getElementById('tabPrepare');
+    const tabPreview = document.getElementById('tabPreview');
+    const sliceResultCard = document.getElementById('sliceResultCard');
+    const lineTypeLegend = document.getElementById('lineTypeLegend');
+
+    function syncLineTypeVisibility() {
+      outerWallLines.visible = isPreviewMode && document.getElementById('visOuterWall').checked;
+      innerWallLines.visible = isPreviewMode && document.getElementById('visInnerWall').checked;
+      infillLines.visible = isPreviewMode && document.getElementById('visInfill').checked;
+      supportLines.visible = isPreviewMode && document.getElementById('visSupport').checked;
+      brimLines.visible = isPreviewMode && document.getElementById('visBrim').checked;
+    }
+
+    function setMode(preview) {
+      isPreviewMode = preview;
+      tabPreview.className = preview
+        ? 'px-3 py-1 rounded-md text-xs font-medium bg-[#2c2f36] text-white shadow-sm transition'
+        : 'px-3 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition';
+      tabPrepare.className = !preview
+        ? 'px-3 py-1 rounded-md text-xs font-medium bg-[#2c2f36] text-white shadow-sm transition'
+        : 'px-3 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition';
+
+      plateObjects.forEach((o) => {
+        o.mesh.material.clippingPlanes = preview ? [clipPlane] : [];
+        o.mesh.material.needsUpdate = true;
+      });
+
+      sliceResultCard.classList.toggle('hidden', !preview);
+      lineTypeLegend.classList.toggle('hidden', !preview);
+      updateObjectHighlights();
+      syncLineTypeVisibility();
+
+      if (preview) {
+        updateSliceLayer(sliceSlider.value);
+      } else {
+        stopLayerPlayback();
+      }
+    }
+
+    function recalcLayersAndStats() {
+      let maxH = 2;
+      let totalVol = 0;
+      plateObjects.forEach((obj) => {
+        obj.mesh.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(obj.mesh);
+        const sz = box.getSize(new THREE.Vector3());
+        maxH = Math.max(maxH, sz.y * 10);
+        totalVol += (sz.x * sz.y * sz.z * 1000 * 0.55) / 1000;
+      });
+      maxModelHeightMm = maxH;
+
+      const layerH = parseFloat(document.getElementById('layerHeightSelect').value);
+      totalLayers = Math.max(1, Math.round(maxModelHeightMm / layerH));
+      sliceSlider.max = totalLayers;
+      if (parseInt(sliceSlider.value, 10) > totalLayers) sliceSlider.value = totalLayers;
+      layerTopLabel.textContent = `L ${totalLayers}`;
+
+      const infill = parseInt(document.getElementById('infillSlider').value, 10);
+      const speed = parseInt(document.getElementById('outerSpeedInput').value, 10) || 200;
+      const grams = Math.max(0.4, totalVol * (0.28 + (infill / 100) * 0.72) * 1.24);
+      const minutes = Math.max(2, Math.round((totalLayers * 0.35) * (200 / speed) * (0.7 + infill / 200) * Math.max(1, plateObjects.length * 0.75)));
+      const hrs = Math.floor(minutes / 60);
+      const mins = minutes % 60;
+
+      document.getElementById('statTime').textContent = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m 15s`;
+      document.getElementById('statFilament').textContent = `${grams.toFixed(1)} g`;
+      document.getElementById('profileBadge').textContent = `${layerH.toFixed(2)}mm Standard`;
+
+      updateSliceLayer(sliceSlider.value);
+    }
+
+    function updateSliceLayer(layerVal) {
+      const layer = parseInt(layerVal, 10);
+      const layerH = parseFloat(document.getElementById('layerHeightSelect').value);
+      const mm = Math.min(maxModelHeightMm, layer * layerH);
+      const worldY = mm / 10;
+
+      clipPlane.constant = worldY;
+      planeIndicator.position.y = worldY;
+      sliceHeightLabel.textContent = `${mm.toFixed(1)} mm`;
+      layerLabel.textContent = `Layer ${layer} / ${totalLayers}`;
+
+      if (isPreviewMode) computeAllToolpaths(worldY);
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('statusToast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3000);
+    }
+
+    function stopLayerPlayback() {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        document.getElementById('playSliceBtn').textContent = '▶';
+      }
+    }
+
+    // Initial model
+    addObjectToPlate(createSampleGeometry('cube'), 'Cube');
+    sliceSlider.value = Math.round(totalLayers / 2);
+    setMode(false);
+    updateSliceLayer(sliceSlider.value);
+
+    // --- 10. UI Event Listeners ---
+    tabPrepare.addEventListener('click', () => setMode(false));
+    tabPreview.addEventListener('click', () => setMode(true));
+    document.getElementById('slicePlateBtn').addEventListener('click', () => {
+      recalcLayersAndStats();
+      setMode(true);
+      showToast(`Sliced ${plateObjects.length} object(s) into ${totalLayers} layers.`);
+    });
+
+    sliceSlider.addEventListener('input', (e) => updateSliceLayer(e.target.value));
+    document.getElementById('planeToggle').addEventListener('change', (e) => { planeIndicator.visible = e.target.checked; });
+
+    ['visOuterWall', 'visInnerWall', 'visInfill', 'visSupport', 'visBrim'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', syncLineTypeVisibility);
+    });
+
+    document.getElementById('playSliceBtn').addEventListener('click', () => {
+      if (!isPreviewMode) setMode(true);
+      if (playTimer) { stopLayerPlayback(); return; }
+      document.getElementById('playSliceBtn').textContent = '⏸';
+      if (parseInt(sliceSlider.value, 10) >= totalLayers) sliceSlider.value = 1;
+      playTimer = setInterval(() => {
+        const next = parseInt(sliceSlider.value, 10) + 1;
+        if (next > totalLayers) { stopLayerPlayback(); return; }
+        sliceSlider.value = next;
+        updateSliceLayer(next);
+      }, 60);
+    });
+
+    // Global vs Objects Scope
+    const scopeGlobalBtn = document.getElementById('scopeGlobalBtn');
+    const scopeObjectsBtn = document.getElementById('scopeObjectsBtn');
+    scopeGlobalBtn.addEventListener('click', () => {
+      scopeGlobalBtn.className = 'flex-1 py-1 rounded text-xs font-medium bg-[#2c2f36] text-white transition';
+      scopeObjectsBtn.className = 'flex-1 py-1 rounded text-xs font-medium text-slate-400 hover:text-slate-200 transition';
+      document.getElementById('globalScopePanel').classList.remove('hidden');
+      document.getElementById('objectsScopePanel').classList.add('hidden');
+    });
+    scopeObjectsBtn.addEventListener('click', () => {
+      scopeObjectsBtn.className = 'flex-1 py-1 rounded text-xs font-medium bg-[#2c2f36] text-white transition';
+      scopeGlobalBtn.className = 'flex-1 py-1 rounded text-xs font-medium text-slate-400 hover:text-slate-200 transition';
+      document.getElementById('objectsScopePanel').classList.remove('hidden');
+      document.getElementById('globalScopePanel').classList.add('hidden');
+    });
+
+    document.getElementById('printerSelect').addEventListener('change', (e) => rebuildPlate(parseInt(e.target.value, 10)));
+    document.getElementById('filamentSelect').addEventListener('change', (e) => {
+      const hex = filamentColors[e.target.value] || 0x38bdf8;
+      plateObjects.forEach((o) => o.mesh.material.color.setHex(hex));
+      document.getElementById('filamentSwatch').style.background = '#' + hex.toString(16).padStart(6, '0');
+    });
+
+    document.querySelectorAll('.ptab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.ptab-btn').forEach((b) => {
+          b.className = 'ptab-btn py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200';
+        });
+        btn.className = 'ptab-btn py-1 rounded text-[11px] font-medium bg-[#2c2f36] text-white';
+        ['quality', 'strength', 'speed', 'support'].forEach((p) => {
+          document.getElementById(`panel-${p}`).classList.toggle('hidden', p !== btn.dataset.ptab);
+        });
+      });
+    });
+
+    ['layerHeightSelect', 'infillPatternSelect', 'outerSpeedInput', 'wallLoopsInput', 'supportTypeSelect', 'brimSelect'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', recalcLayersAndStats);
+    });
+    document.getElementById('infillSlider').addEventListener('input', (e) => {
+      document.getElementById('infillLabel').textContent = e.target.value + '%';
+      recalcLayersAndStats();
+    });
+
+    // Add Sample Models
+    document.querySelectorAll('.shape-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.shape-btn').forEach((b) => {
+          b.className = 'shape-btn px-2.5 py-1.5 rounded text-xs font-medium border border-[#32353c] bg-[#141518] text-slate-300 hover:bg-[#25272d] transition';
+        });
+        btn.className = 'shape-btn px-2.5 py-1.5 rounded text-xs font-medium border border-emerald-500 bg-emerald-500/15 text-emerald-300 transition';
+
+        const offset = (plateObjects.length % 4) * 2.8 - 2.8;
+        const label = btn.textContent.trim();
+        addObjectToPlate(createSampleGeometry(btn.dataset.shape), `${label} #${nextObjId}`, plateObjects.length ? offset : 0, 0);
+        showToast(`Added ${label} to plate`);
+      });
+    });
+
+    // Clone & Delete
+    document.getElementById('cloneObjBtn').addEventListener('click', () => {
+      const obj = getSelectedObj();
+      if (!obj) return;
+      const clonedGeo = obj.mesh.geometry.clone();
+      addObjectToPlate(clonedGeo, obj.name.replace(/\s+#\d+$/, '') + ` #${nextObjId}`, obj.mesh.position.x + 3.2, obj.mesh.position.z);
+    });
+    document.getElementById('deleteObjBtn').addEventListener('click', () => {
+      if (plateObjects.length <= 1) { showToast('Keep at least 1 model on the plate.'); return; }
+      const idx = plateObjects.findIndex((o) => o.id === selectedObjId);
+      if (idx === -1) return;
+      const [removed] = plateObjects.splice(idx, 1);
+      scene.remove(removed.mesh);
+      removed.mesh.geometry.dispose();
+      removed.mesh.material.dispose();
+      selectObject(plateObjects[0].id);
+      recalcLayersAndStats();
+    });
+
+    // Move X/Y, Scale, Rotate, Center, Arrange
+    document.getElementById('moveXInput').addEventListener('input', (e) => {
+      const obj = getSelectedObj();
+      if (obj) { obj.mesh.position.x = (parseFloat(e.target.value) || 0) / 10; if (isPreviewMode) updateSliceLayer(sliceSlider.value); }
+    });
+    document.getElementById('moveYInput').addEventListener('input', (e) => {
+      const obj = getSelectedObj();
+      if (obj) { obj.mesh.position.z = (parseFloat(e.target.value) || 0) / 10; if (isPreviewMode) updateSliceLayer(sliceSlider.value); }
+    });
+    document.getElementById('scaleSlider').addEventListener('input', (e) => {
+      const obj = getSelectedObj();
+      if (!obj) return;
+      const val = parseFloat(e.target.value);
+      obj.scalePct = val;
+      document.getElementById('scaleLabel').textContent = val + '%';
+      const s = val / 100;
+      obj.mesh.scale.set(s, s, s);
+      snapToPlate(obj.mesh);
+      updateDimsBadge(obj);
+      renderObjectsList();
+      recalcLayersAndStats();
+    });
+
+    document.getElementById('rotateModelBtn').addEventListener('click', () => {
+      const obj = getSelectedObj();
+      if (obj) { obj.mesh.rotation.y += Math.PI / 4; snapToPlate(obj.mesh); recalcLayersAndStats(); }
+    });
+    document.getElementById('centerModelBtn').addEventListener('click', () => {
+      const obj = getSelectedObj();
+      if (obj) { obj.mesh.position.x = 0; obj.mesh.position.z = 0; selectObject(obj.id); if (isPreviewMode) updateSliceLayer(sliceSlider.value); }
+    });
+    document.getElementById('arrangeBtn').addEventListener('click', () => {
+      const cols = Math.ceil(Math.sqrt(plateObjects.length));
+      const spacing = 3.8;
+      plateObjects.forEach((obj, idx) => {
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
+        obj.mesh.position.x = (c - (cols - 1) / 2) * spacing;
+        obj.mesh.position.z = (r - (Math.ceil(plateObjects.length / cols) - 1) / 2) * spacing;
+      });
+      selectObject(selectedObjId);
+      if (isPreviewMode) updateSliceLayer(sliceSlider.value);
+      showToast('Auto-arranged objects on plate.');
+    });
+
+    // Camera Presets
+    document.getElementById('resetViewBtn').addEventListener('click', () => { yaw = Math.PI / 4; pitch = 0.55; distance = 9.0; updateCamera(); });
+    document.getElementById('camIsoBtn').addEventListener('click', () => { yaw = Math.PI / 4; pitch = 0.55; distance = 9.0; updateCamera(); });
+    document.getElementById('camTopBtn').addEventListener('click', () => { yaw = 0; pitch = Math.PI / 2 - 0.05; distance = 11.0; updateCamera(); });
+    document.getElementById('camFrontBtn').addEventListener('click', () => { yaw = 0; pitch = 0.12; distance = 9.5; updateCamera(); });
+
+    // STL Import
+    const stlInput = document.getElementById('stlFileInput');
+    document.getElementById('importStlBtn').addEventListener('click', () => stlInput.click());
+    stlInput.addEventListener('change', (e) => {
+      Array.from(e.target.files).forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const geo = parseSTL(ev.target.result);
+            addObjectToPlate(geo, file.name.replace(/\.stl$/i, ''));
+            showToast(`Loaded ${file.name}`);
+          } catch (err) {
+            showToast('Could not parse STL file.');
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      });
+      stlInput.value = '';
+    });
+
+    // Export Real G-code
+    document.getElementById('exportGcodeBtn').addEventListener('click', () => {
+      const layerH = parseFloat(document.getElementById('layerHeightSelect').value);
+      const speed = parseInt(document.getElementById('outerSpeedInput').value, 10) || 200;
+      const lines = [
+        `; Generated by OrcaWeb Slicer`,
+        `; Objects: ${plateObjects.map((o) => o.name).join(', ')}`,
+        `; Layer Height: ${layerH} mm | Total Layers: ${totalLayers}`,
+        `G21 ; millimeters`,
+        `G90 ; absolute positioning`,
+        `G28 ; home all axes`,
+        `M109 S220 ; wait for nozzle temp`
+      ];
+      let eTotal = 0;
+      for (let i = 1; i <= totalLayers; i++) {
+        const z = (i * layerH).toFixed(2);
+        const worldY = (i * layerH) / 10;
+        lines.push(`;LAYER:${i}`);
+        lines.push(`G0 Z${z} F${speed * 60}`);
+        plateObjects.forEach((obj) => {
+          const segs = intersectMeshAtY(obj.mesh, worldY);
+          for (let s = 0; s < segs.length; s += 6) {
+            const x1 = (segs[s] * 10 + 128).toFixed(2);
+            const y1 = (segs[s + 2] * 10 + 128).toFixed(2);
+            const x2 = (segs[s + 3] * 10 + 128).toFixed(2);
+            const y2 = (segs[s + 5] * 10 + 128).toFixed(2);
+            eTotal += 0.04;
+            lines.push(`G0 X${x1} Y${y1}`);
+            lines.push(`G1 X${x2} Y${y2} E${eTotal.toFixed(4)} F${speed * 30}`);
+          }
+        });
+      }
+      lines.push(`M104 S0`, `G28 X0`, `M84`);
+
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `orcaweb_plate.gcode`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported .gcode with toolpaths!');
+    });
+
+    // --- 11. Resize & Render Loop ---
+    function resizeRenderer() {
+      const width = container.clientWidth;
+      const height = container.clientHeight || 300;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height, false);
+    }
+    window.addEventListener('resize', resizeRenderer);
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resizeRenderer).observe(container);
+    resizeRenderer();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
